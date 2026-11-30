@@ -697,7 +697,10 @@ svg { display: block; }
   border: 1px solid var(--border); border-radius: 8px; padding: 8px 10px; font-size: 13px;
   color: var(--text); background: var(--surface); }
 .field-row { display: grid; grid-template-columns: 1fr 120px; gap: 12px; }
-.field-row.three { grid-template-columns: repeat(3, 1fr); }
+.field-row.three { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.field-row.three > .field { min-width: 0; }
+.field-row.three > .field input,
+.field-row.three > .field select { width: 100%; }
 .check-stack { display: flex; flex-direction: column; gap: 8px; }
 .source-cards { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
 .source-card { position: relative; display: flex; flex-direction: column; align-items: flex-start; gap: 2px;

@@ -294,9 +294,7 @@
                   <input id="b-code-iterations" type="text" value="8">
                 </label>
               </div>
-              <div class="code-note" style="margin-top:6px">Model di atas memuat semua provider dari Settings → API Tokens (termasuk
-                OpenRouter). Pilih <code>openrouter/…</code> untuk memakai key OpenRouter; daftar lengkapnya di
-                Settings → API Tokens → OpenRouter → “Muat daftar model”.</div>
+              <div class="code-note" style="margin-top:6px">Model mengikuti provider yang dikonfigurasi di Settings → API Tokens. Pilih model yang sesuai; daftar model dapat dimuat dari provider yang aktif.</div>
               <div class="field-row file-limit-row">
                 <label class="field">batas file teks
                   <select id="b-code-file-limit">
@@ -309,15 +307,9 @@
                 <label class="check-label" title="File di atas batas dilewati dan dihitung sebagai dikecualikan; audit tetap berjalan.">
                   <input id="b-code-skip-large" type="checkbox" checked> Lewati file besar</label>
               </div>
-              <div id="b-code-scanner-badges" class="code-scanners"></div>
               <div id="b-code-skip-warning" class="code-warn hidden"></div>
               <div id="b-code-skipped-panel" class="code-skipped hidden"></div>
-              <div class="code-note">ZIP maks 4 MB, atau folder lokal di mesin ADAPTIX (maks 300 file teks,
-                total 8 MB). File yang lebih besar dari batas bisa dilewati dan dihitung sebagai
-                "dikecualikan" pada laporan, atau batasnya dinaikkan lewat dropdown di atas.
-                Source dibaca read-only dan tidak dieksekusi. Patch otomatis (opsional)
-                membuat backup folder di folder induknya sebelum menulis, lalu diff disimpan di artifacts run;
-                snippet yang tidak cocok persis akan dilewati.</div>
+              <div class="code-note">ZIP maks 4 MB atau folder lokal (maks 300 file, 8 MB). File di atas batas dilewati sebagai "dikecualikan", atau naikkan batas lewat dropdown di atas. Source dibaca read-only, tidak dieksekusi. Patch otomatis membuat backup di folder induk sebelum menulis; snippet yang tidak cocok dilewati.</div>
             </div>
           </div>
           <div class="modal-foot"><button type="button" id="engine-modal-done" class="btn-primary">Done</button></div>
