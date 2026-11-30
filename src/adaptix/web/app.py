@@ -21,6 +21,7 @@ from werkzeug.utils import secure_filename
 
 from src.adaptix.code_audit.runner import details as code_details
 from src.adaptix.code_audit.runner import start_code
+from src.adaptix.code_audit.sources import directory_bundle
 from src.adaptix.config import ROOT, load_dotenv
 from src.adaptix.opencode_runner import (DEFAULT_OPENCODE_MODEL, TERMINALS, opencode_models,
                                           peek_opencode_models)
@@ -621,6 +622,41 @@ def _code_activity_text(run_id, max_rows=400):
     return '\n'.join(lines)
 
 
+_EXCLUDED_BACKFILL_CACHE = {}
+
+
+def _backfill_excluded_files(meta) -> list:
+    """Reconstruct per-file exclusion reasons for older runs.
+
+    Early code-audit runs stored only the excluded *count*, not the per-file
+    breakdown. When the source still exists as a local folder, re-scan it
+    read-only to rebuild the breakdown. The result is accepted only if its size
+    matches the recorded count, and it is cached per (hash, path) so polling
+    does not re-scan the folder every couple of seconds.
+    """
+    try:
+        if str(meta.get('source_kind') or '') != 'folder':
+            return []
+        path = str(meta.get('source_path') or '')
+        expected = int(meta.get('excluded') or 0)
+        if not path or expected <= 0 or not os.path.isdir(path):
+            return []
+        key = (str(meta.get('source_sha256') or ''), path, expected)
+        if key in _EXCLUDED_BACKFILL_CACHE:
+            return _EXCLUDED_BACKFILL_CACHE[key]
+        limits = meta.get('source_limits') or {}
+        kwargs = {k: limits[k] for k in ('max_file', 'max_files', 'max_total')
+                  if isinstance(limits, dict) and isinstance(limits.get(k), int)}
+        bundle = directory_bundle(path, oversize='skip', **kwargs)
+        rows = bundle.get('excluded_files') or []
+        if len(rows) != expected:
+            rows = []
+        _EXCLUDED_BACKFILL_CACHE[key] = rows
+        return rows
+    except Exception:
+        return []
+
+
 def _code_snapshot(run_id, base) -> LiveView:
     """Rebuild a static audit from its own artifacts (no checkpoint exists)."""
     view = LiveView()
@@ -660,6 +696,17 @@ def _code_snapshot(run_id, base) -> LiveView:
     # but progress.json may not be updated yet)
     _bundle = Runner._latest_json(base, 'code-bundle.json') or {}
     _excluded = (_bundle.get('excluded_files') or []) if isinstance(_bundle, dict) else []
+    if not _excluded and meta:
+        # Older runs may not keep code-bundle.json, but code-meta.json (and
+        # code-request.json) record excluded_files at pack time — reuse them so
+        # the per-file breakdown is still available for past runs.
+        _excluded = meta.get('excluded_files') or []
+    if not _excluded:
+        _request = Runner._latest_json(base, 'code-request.json') or {}
+        if isinstance(_request, dict):
+            _excluded = _request.get('excluded_files') or []
+    if not _excluded and meta:
+        _excluded = _backfill_excluded_files(meta)
     view.external = {
         'engine': 'code-audit',
         'meta': meta,
