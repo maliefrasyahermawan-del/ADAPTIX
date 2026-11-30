@@ -1507,26 +1507,27 @@ function renderCodeAudit(view) {
   const waiting = progress.waiting_provider;
   const evaluation = external.evaluation || (external.report && external.report.evaluation) || {};
   const evalHtml = evaluation.score != null ? `
-    <div class="dash-card eval-hero">
-      <div class="eval-score-wrap">
+    <div class="dash-card">
+      <div class="dash-card-title">Evaluasi Keamanan</div>
+      <div class="dash-card-sub">Grade ${esc(evaluation.grade || '-')} · ${esc(evaluation.grade_text || '')}</div>
+      <div class="eval-summary">
         <div class="eval-score">${evaluation.score}<span>/100</span></div>
-        <div>
-          <div class="dash-card-title">🔒 Evaluasi Keamanan · grade ${esc(evaluation.grade || '')}</div>
-          <div class="eval-grade-sub">${esc(evaluation.grade_text || '')}</div>
-          <div class="dash-card-sub" style="margin-top:6px">${esc(evaluation.verdict || '')}</div>
-        </div>
+        <div class="eval-verdict">${esc(evaluation.verdict || '')}</div>
       </div>
-      <div class="eval-grid">
+      ${(evaluation.categories || []).length ? `<div class="eval-grid">
         ${(evaluation.categories || []).map((c) => `
-          <div class="eval-cat ${c.deduction > 12 ? 'bad' : (c.deduction > 0 ? 'warn' : 'ok')}">
-            <div class="eval-cat-head"><span>${esc(c.category)}</span><span class="eval-ded">-${c.deduction}pt</span></div>
+          <div class="eval-cat">
+            <div class="eval-cat-head">
+              <span>${esc(c.category)}</span>
+              <span class="pill ${c.deduction > 12 ? 'bad' : (c.deduction > 0 ? 'warn' : 'ok')}">-${c.deduction}pt</span>
+            </div>
             ${(c.notes || []).map((n) => `<div class="eval-note">${esc(n)}</div>`).join('')}
-            <div class="eval-rec"><b>Aksi:</b> ${esc(c.recommendation || '')}</div>
+            ${c.recommendation ? `<div class="eval-rec"><b>Aksi:</b> ${esc(c.recommendation)}</div>` : ''}
           </div>`).join('')}
-      </div>
-      ${(evaluation.upgrades || []).length ? `<div class="dash-card-title" style="margin-top:14px">🛠 Prioritas upgrade</div>
+      </div>` : ''}
+      ${(evaluation.upgrades || []).length ? `<div class="dash-card-title" style="margin-top:20px">Prioritas upgrade</div>
       <div class="eval-upgrades">${evaluation.upgrades.map((u) => `
-        <div class="eval-upgrade ${esc(u.prioritas)}">
+        <div class="eval-upgrade">
           <span class="pill ${esc(u.prioritas)}">${esc(u.prioritas)}</span>
           <div><b>${esc(u.kategori)}:</b> ${esc(u.aksi)}</div>
         </div>`).join('')}</div>` : ''}
