@@ -1491,6 +1491,10 @@ async function renderTerminal(view) {
   if (atBottom) body.scrollTop = body.scrollHeight;
 }
 
+// Open/closed state of the excluded-files <details>, kept across the 2s
+// re-render so the list stays open (or closed) exactly as the user left it.
+let excludedDetailsOpen = false;
+
 function renderCodeAudit(view) {
   const external = view.external || {};
   const source = external.source || {};
@@ -1548,7 +1552,7 @@ function renderCodeAudit(view) {
     <div class="dash-card">
       <div class="dash-card-title">File dikecualikan (${excludedFiles.length}) · per alasan</div>
       <div class="dash-card-sub">Buka untuk melihat kenapa file tidak masuk bundle — oversize / ekstensi / private / binary.</div>
-      <details><summary style="cursor:pointer">Tampilkan daftar</summary>
+      <details class="excl-details"${excludedDetailsOpen ? ' open' : ''}><summary style="cursor:pointer">Tampilkan daftar</summary>
       <div class="findings-list">${excludedFiles.slice(0, 50).map((e) => `
         <div class="finding-card"><code>${esc(e.path || '(tanpa path)')}</code>
           <span class="pill">${esc(e.reason || 'unknown')}</span>
@@ -1835,6 +1839,8 @@ async function setMark(key, state) {
 }
 
 $('ff-content').addEventListener('click', (e) => {
+  const summary = e.target.closest('details.excl-details > summary');
+  if (summary) { excludedDetailsOpen = !summary.parentElement.open; return; }
   const t = e.target.closest('[data-act]');
   if (!t || !lastFlowView) return;
   const act = t.dataset.act;
