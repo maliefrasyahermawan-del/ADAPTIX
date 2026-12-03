@@ -37,6 +37,7 @@ const ICONS = {
   doc: '<svg viewBox="0 0 24 24"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/><path d="M8 8h8M8 12h5"/></svg>',
   key: '<svg viewBox="0 0 24 24"><circle cx="7.5" cy="15.5" r="5.5"/><path d="m21 2-9.6 9.6"/><path d="m15.5 7.5 3 3L22 7l-3-3"/></svg>',
   'arrow-left': '<svg viewBox="0 0 24 24"><path d="M19 12H5"/><path d="m12 19-7-7 7-7"/></svg>',
+  logout: '<svg viewBox="0 0 24 24"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><path d="m16 17 5-5-5-5"/><path d="M21 12H9"/></svg>',
   'panel-left': '<svg viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M9 3v18"/></svg>',
   mail: '<svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="m3 7 9 6 9-6"/></svg>',
   lock: '<svg viewBox="0 0 24 24"><rect x="4" y="10" width="16" height="11" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/></svg>',
@@ -285,6 +286,22 @@ $('sidebar-toggle-3').addEventListener('click', toggleSidebar);
 $('open-settings').addEventListener('click', showSettings);
 $('user-row').addEventListener('click', showSettings);
 $('back-to-app').addEventListener('click', hideSettings);
+
+async function logout() {
+  try { await fetch('/api/auth/logout', { method: 'POST' }); } catch (e) { /* still leave */ }
+  window.location.href = '/login';
+}
+['logout-btn-settings'].forEach((id) => {
+  const btn = $(id);
+  if (btn) btn.addEventListener('click', logout);
+});
+
+fetch('/api/auth/me').then((r) => (r.ok ? r.json() : null)).then((data) => {
+  const user = data && data.user;
+  if (!user) return;
+  const name = $('user-name');
+  if (name && (!name.textContent || name.textContent === 'admin')) name.textContent = user.username;
+}).catch(() => { /* offline */ });
 document.querySelectorAll('[data-settings]').forEach((btn) => {
   btn.addEventListener('click', () => setSettingsPage(btn.dataset.settings));
 });
