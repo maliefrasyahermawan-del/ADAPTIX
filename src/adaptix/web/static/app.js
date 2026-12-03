@@ -358,7 +358,7 @@ async function loadSettings() {
 }
 
 function applyAccount(account) {
-  $('user-name').textContent = account.display_name || 'admin';
+  $('user-name').textContent = account.display_name || 'Akun';
   $('user-email').textContent = account.email || '';
   if (settingsData) settingsData.account = account;
 }
@@ -382,7 +382,7 @@ function renderSettingsPage() {
 }
 
 function renderAccount(account) {
-  const name = account.display_name || 'admin';
+  const name = account.display_name || 'Akun';
   const email = account.email || '';
   const initial = (name.trim()[0] || 'A').toUpperCase();
   $('settings-content').innerHTML = `

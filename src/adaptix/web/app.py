@@ -113,6 +113,11 @@ def _data_root():
     return str(auth.user_dir(uid)) if uid else CWD
 
 
+def _runner_visible():
+    """True when the in-memory runner belongs to the signed-in account."""
+    return runner.owner_uid in (None, _current_uid())
+
+
 def _token_json(meter):
     return {
         'calls': meter.calls, 'provider_calls': meter.provider_calls,
@@ -347,15 +352,19 @@ def _settings_json():
     data = _load_store('settings')
     if not isinstance(data, dict):
         data = {}
+    username = str(session.get('username') or '').strip() or 'operator'
     changed = False
     if not str(data.get('created_at') or '').strip():
         data['created_at'] = datetime.date.today().isoformat()
         changed = True
-    if not str(data.get('display_name') or '').strip():
-        data['display_name'] = 'admin'
+    # A brand-new account must not inherit the generic "admin" placeholder.
+    display = str(data.get('display_name') or '').strip()
+    if not display or (display.lower() == 'admin' and username.lower() != 'admin'):
+        data['display_name'] = username
         changed = True
-    if not str(data.get('email') or '').strip():
-        data['email'] = 'admin@adaptix.local'
+    email = str(data.get('email') or '').strip()
+    if not email or (email.lower() == 'admin@adaptix.local' and username.lower() != 'admin'):
+        data['email'] = f'{username}@adaptix.local'
         changed = True
     if changed:
         _save_store('settings', data)
@@ -1027,8 +1036,7 @@ def create_app() -> Flask:
 
     @app.get('/api/status')
     def status():
-        uid = _current_uid()
-        if runner.running and runner.owner_uid not in (None, uid):
+        if not _runner_visible():
             return jsonify(_view_json(_default_view(), False))
         if runner.running:
             runner.poll_artifacts(_data_root())
@@ -1096,7 +1104,7 @@ def create_app() -> Flask:
         resumable = set(resumable_runs(_data_root(), limit=200))
         out = []
         for run_id in _run_ids()[:50]:
-            is_live = run_id == runner.run_id
+            is_live = run_id == runner.run_id and _runner_visible()
             view = runner.view if is_live else _run_snapshot(run_id)
             try:
                 started_at = os.path.getctime(_run_dir(run_id))
@@ -1117,7 +1125,7 @@ def create_app() -> Flask:
     def flow_detail(run_id):
         if not os.path.isdir(_run_dir(run_id)):
             return jsonify({'error': 'no such flow'}), 404
-        is_live = run_id == runner.run_id
+        is_live = run_id == runner.run_id and _runner_visible()
         view = runner.view if is_live else _run_snapshot(run_id)
         return jsonify(_view_json(view, is_live and runner.running))
 
@@ -1390,6 +1398,8 @@ def create_app() -> Flask:
         }
         limits = _source_limits()
         uid = _current_uid()
+        if runner.owner_uid not in (None, uid):
+            runner.view = _default_view()
         runner.data_root = auth.user_dir(uid) if uid else None
         runner.provider_store = _provider_store()
         runner.owner_uid = uid
@@ -1565,7 +1575,12 @@ def create_app() -> Flask:
             if notes:
                 prefix = '\n\n'.join(f"[{n['title']}] {n['content']}" for n in notes)
                 instruction = prefix + '\n\n' + instruction
+        uid = _current_uid()
+        if runner.owner_uid not in (None, uid):
+            runner.view = _default_view()
         view = runner.view
+        view.details = []
+        view.external = {}
         view.target = [target] if target else view.target
         view.model = str(body.get('model') or view.model)
         view.engine = engine
