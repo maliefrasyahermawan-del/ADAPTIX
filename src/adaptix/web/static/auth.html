@@ -3,6 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="icon" type="image/png" href="/static/logo.png">
 <title>ADAPTIX · Masuk</title>
 <style>
   :root { color-scheme: dark; }
@@ -19,7 +20,7 @@
     box-shadow: 0 20px 60px rgba(0,0,0,.45);
   }
   .brand { display: flex; align-items: center; gap: 10px; margin-bottom: 6px; }
-  .logo { width: 34px; height: 34px; border-radius: 9px; background: linear-gradient(135deg,#3b82f6,#8b5cf6); }
+  .logo { width: 34px; height: 34px; border-radius: 9px; object-fit: contain; display: block; }
   h1 { font-size: 18px; margin: 0; letter-spacing: .3px; }
   .sub { color: #8aa0bd; font-size: 12.5px; margin: 2px 0 22px; }
   .tabs { display: flex; gap: 6px; background: #0b1220; padding: 4px; border-radius: 10px; margin-bottom: 18px; }
@@ -44,7 +45,7 @@
 </head>
 <body>
 <div class="card">
-  <div class="brand"><div class="logo"></div><h1>ADAPTIX</h1></div>
+  <div class="brand"><img class="logo" src="/static/logo.png" alt="ADAPTIX"><h1>ADAPTIX</h1></div>
   <div class="sub">adaptive pentest agent · akses terbatas</div>
   <div class="tabs">
     <button class="tab active" id="tab-login" type="button">Masuk</button>
