@@ -5,6 +5,7 @@ import subprocess
 import platform
 from pathlib import Path
 from src.adaptix.config import ROOT
+from src.adaptix.datapaths import data_root
 from src.adaptix.evidence.storage import artifact_path, save_text
 from src.adaptix.evidence.sanitize import sanitize, scenario_secrets
 from src.adaptix.processing.ffuf import import_summary
@@ -89,7 +90,7 @@ def inspect_bundle(index_path):
     checked = []
     for item in index:
         path = (ROOT / item['path']).resolve()
-        if not path.is_relative_to((ROOT / 'artifacts').resolve()):
+        if not path.is_relative_to((data_root() / 'artifacts').resolve()):
             raise ValueError('Evidence path outside artifact directory')
         if not path.is_file() or hashlib.sha256(path.read_bytes()).hexdigest() != item['sha256']:
             raise ValueError(f'Evidence missing/changed: {item["path"]}')

@@ -11,12 +11,14 @@ from pathlib import Path
 
 from src.adaptix.code_audit.sources import write_bundle, write_directory_bundle
 from src.adaptix.config import ROOT
+from src.adaptix.datapaths import data_root
 
 ANSI = re.compile(r'\x1b\[[0-9;?]*[ -/]*[@-~]')
 
 
-def _run_dir(run_id):
-    return ROOT / 'artifacts' / 'scans' / run_id
+def _run_dir(run_id, root=None):
+    base = Path(root) if root else data_root()
+    return base / 'artifacts' / 'scans' / run_id
 
 
 def _read_json(path):
@@ -81,12 +83,13 @@ def start_code(runner, instruction, archive, filename, model, budgets, *, source
                auto_patch=False, source_limits=None):
     """Validate the source (ZIP or local folder), persist its sanitized bundle, start the worker."""
     limits = dict(source_limits or {})
+    run_root = getattr(runner, 'data_root', None)
     run_id = time.strftime('code-%H%M%S')
-    base = _run_dir(run_id)
+    base = _run_dir(run_id, run_root)
     suffix = 1
     while base.exists():
         run_id = time.strftime('code-%H%M%S') + f'-{suffix}'
-        base = _run_dir(run_id)
+        base = _run_dir(run_id, run_root)
         suffix += 1
     base.mkdir(parents=True, exist_ok=True)
     try:
@@ -160,7 +163,13 @@ def start_code(runner, instruction, archive, filename, model, budgets, *, source
     if auto_patch:
         argv.append('--auto-patch')
     from src.adaptix import provider_keys
-    env = provider_keys.env_for_model(model, dict(os.environ, PYTHONUNBUFFERED='1'))
+    store = getattr(runner, 'provider_store', None)
+    env = provider_keys.env_for_model(
+        model, dict(os.environ, PYTHONUNBUFFERED='1'), store=store)
+    if run_root:
+        env['ADAPTIX_DATA_ROOT'] = str(run_root)
+    if store:
+        env['ADAPTIX_PROVIDER_STORE'] = str(store)
     runner.process = subprocess.Popen(argv, cwd=str(ROOT), env=env,
                                       stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                                       text=True, bufsize=1)

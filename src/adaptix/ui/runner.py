@@ -67,6 +67,11 @@ class Runner:
         self.engine = 'adaptix'
         # Set by /resume. Empty means the next start begins a new run.
         self.resume_run_id = ''
+        # Per-account isolation: set by the web layer before start(). ``data_root``
+        # is where this run writes artifacts; ``provider_store`` is its token file.
+        self.data_root = None
+        self.provider_store = None
+        self.owner_uid = None
         self.lock = threading.Lock()
         self.finished = threading.Event()
         self.finished.set()
@@ -171,8 +176,14 @@ class Runner:
 
         def work():
             from src.adaptix import provider_keys
+            store = getattr(self, 'provider_store', None)
             env = provider_keys.env_for_model(
-                self.view.model, dict(os.environ, PYTHONUNBUFFERED='1', COLUMNS='100'))
+                self.view.model, dict(os.environ, PYTHONUNBUFFERED='1', COLUMNS='100'),
+                store=store)
+            if self.data_root:
+                env['ADAPTIX_DATA_ROOT'] = str(self.data_root)
+            if store:
+                env['ADAPTIX_PROVIDER_STORE'] = str(store)
             try:
                 self.process = subprocess.Popen(argv, cwd=cwd, env=env,
                                                 stdout=subprocess.PIPE,
@@ -246,7 +257,7 @@ class Runner:
             return self.view
         if not self.run_id:
             return
-        base = os.path.join(cwd, 'artifacts', 'scans', self.run_id)
+        base = os.path.join(str(self.data_root or cwd), 'artifacts', 'scans', self.run_id)
         progress = self._latest_json(base, 'progress-*.json')
         if progress and self._is_stale(base, progress):
             progress = None
@@ -286,7 +297,7 @@ class Runner:
         return merged
 
 
-def resumable_runs(cwd: str, limit: int = 8):
+def resumable_runs(cwd: str, limit: int = 8, data_root=None):
     """Run ids with a checkpoint that still has work to do, newest first.
 
     The checkpoint machinery is only imported when a run actually has a
@@ -294,7 +305,7 @@ def resumable_runs(cwd: str, limit: int = 8):
     on the first /api/flows request, which made every UI refresh after a restart
     look stuck before any flow was shown.
     """
-    scans = os.path.join(cwd, 'artifacts', 'scans')
+    scans = os.path.join(str(data_root or cwd), 'artifacts', 'scans')
     try:
         names = sorted(os.listdir(scans), reverse=True)
     except OSError:
@@ -312,7 +323,7 @@ def resumable_runs(cwd: str, limit: int = 8):
         return []
     for name in candidates:
         try:
-            if pending_nodes(name):
+            if pending_nodes(name, root=data_root):
                 found.append(name)
         except Exception:
             continue

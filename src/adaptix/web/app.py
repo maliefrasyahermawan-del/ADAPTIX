@@ -15,8 +15,10 @@ import secrets
 import subprocess
 import time
 from urllib.parse import urlsplit
+from pathlib import Path
 
-from flask import Flask, abort, jsonify, request, send_from_directory
+from flask import (Flask, abort, jsonify, redirect, request, send_from_directory,
+                   session)
 from werkzeug.utils import secure_filename
 
 from src.adaptix.code_audit.runner import details as code_details
@@ -28,17 +30,17 @@ from src.adaptix.opencode_runner import (DEFAULT_OPENCODE_MODEL, TERMINALS, open
 from src.adaptix import provider_keys
 from src.adaptix.ui.runner import Runner, configured_model, env_budget, resumable_runs
 from src.adaptix.ui.state import LiveView, view_from_report, view_from_state
+from src.adaptix.web import auth
 
 load_dotenv()
-provider_keys.apply_saved_to_env()
 
 STATIC_DIR = os.path.join(os.path.dirname(__file__), 'static')
 CWD = os.getcwd()
 
 
-def _preferred_model() -> str:
+def _preferred_model(store=None) -> str:
     """Model chosen in Settings → API Tokens, else the `.env` model."""
-    for row in provider_keys.status_rows():
+    for row in provider_keys.status_rows(store):
         if row['key_set'] and row['model_saved']:
             return row['model']
     return configured_model()
@@ -58,6 +60,59 @@ def _default_view() -> LiveView:
 runner = Runner(_default_view())
 
 
+def _current_uid():
+    raw = session.get('uid') if session else None
+    try:
+        return int(raw)
+    except (TypeError, ValueError):
+        return None
+
+
+def _fallback_root():
+    return str(ROOT)
+
+
+def _scans_dir():
+    uid = _current_uid()
+    if uid:
+        path = auth.scans_dir(uid)
+        path.mkdir(parents=True, exist_ok=True)
+        return str(path)
+    return os.path.join(CWD, 'artifacts', 'scans')
+
+
+def _web_data_dir():
+    uid = _current_uid()
+    if uid:
+        path = auth.web_data_dir(uid)
+        path.mkdir(parents=True, exist_ok=True)
+        return str(path)
+    return os.path.join(CWD, 'work', 'web_data')
+
+
+def _resources_dir():
+    uid = _current_uid()
+    if uid:
+        path = auth.resources_dir(uid)
+        path.mkdir(parents=True, exist_ok=True)
+        return str(path)
+    return os.path.join(_web_data_dir(), 'resources')
+
+
+def _provider_store():
+    uid = _current_uid()
+    if uid:
+        path = auth.provider_store(uid)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        return str(path)
+    return None
+
+
+def _data_root():
+    uid = _current_uid()
+    return str(auth.user_dir(uid)) if uid else CWD
+
+
 def _token_json(meter):
     return {
         'calls': meter.calls, 'provider_calls': meter.provider_calls,
@@ -70,7 +125,7 @@ def _token_json(meter):
 
 
 def _run_dir(run_id):
-    return os.path.join(CWD, 'artifacts', 'scans', run_id)
+    return os.path.join(_scans_dir(), run_id)
 
 
 _PRICE_TABLE = None
@@ -262,13 +317,11 @@ def _searches_from_state(state):
 
 # Real, persisted data for the Templates/Resources/Knowledges pages — plain
 # JSON lists and a plain upload folder, not a database, but genuinely saved
-# to disk and genuinely usable, not a mock.
-WEB_DATA_DIR = os.path.join(CWD, 'work', 'web_data')
-RESOURCES_DIR = os.path.join(WEB_DATA_DIR, 'resources')
+# to disk and genuinely usable, not a mock. Paths are per signed-in account.
 
 
 def _store_path(name):
-    return os.path.join(WEB_DATA_DIR, f'{name}.json')
+    return os.path.join(_web_data_dir(), f'{name}.json')
 
 
 def _load_store(name):
@@ -280,17 +333,16 @@ def _load_store(name):
 
 
 def _save_store(name, items):
-    os.makedirs(WEB_DATA_DIR, exist_ok=True)
+    os.makedirs(_web_data_dir(), exist_ok=True)
     with open(_store_path(name), 'w', encoding='utf-8') as handle:
         json.dump(items, handle, indent=2)
 
 
 def _settings_json():
-    """The local operator profile behind the Settings screen.
+    """The signed-in operator's display profile.
 
-    This is a real record saved in ``work/web_data/settings.json``, but it is a
-    display profile, not authentication: ADAPTIX runs as one local operator and
-    has no sign-in, so there is no password to store or check.
+    This is a real record saved per account in ``work/users/<id>/web_data/settings.json``.
+    Authentication lives in ``web/auth.py``; this stores only display preferences.
     """
     data = _load_store('settings')
     if not isinstance(data, dict):
@@ -371,7 +423,7 @@ def _flow_title_for(run_id, fallback):
 
 
 def _run_ids():
-    base = os.path.join(CWD, 'artifacts', 'scans')
+    base = _scans_dir()
     try:
         names = [name for name in os.listdir(base) if not name.startswith('.')]
     except OSError:
@@ -802,6 +854,65 @@ def create_app() -> Flask:
     # The code-audit upload is the only large body this UI accepts (4 MB ZIP plus
     # multipart overhead). Bounding it at the server prevents an unbounded read.
     app.config['MAX_CONTENT_LENGTH'] = 6_000_000
+    app.config['SECRET_KEY'] = auth.session_secret()
+    app.config['SESSION_COOKIE_HTTPONLY'] = True
+    app.config['SESSION_COOKIE_SAMESITE'] = 'Lax'
+    app.config['SESSION_COOKIE_SECURE'] = os.getenv('ADAPTIX_COOKIE_SECURE', '0') == '1'
+    auth.init_db()
+
+    @app.before_request
+    def require_login():
+        path = request.path
+        if (path == '/login' or path.startswith('/static/')
+                or path.startswith('/api/auth/') or path == '/api/version'):
+            return None
+        if _current_uid():
+            return None
+        if path.startswith('/api/'):
+            return jsonify({'error': 'authentication required'}), 401
+        return redirect('/login')
+
+    @app.get('/login')
+    def login_page():
+        if _current_uid():
+            return redirect('/')
+        return send_from_directory(STATIC_DIR, 'auth.html')
+
+    @app.post('/api/auth/register')
+    def auth_register():
+        body = request.get_json(force=True, silent=True) or {}
+        try:
+            user = auth.create_user(body.get('username'), body.get('password'))
+        except ValueError as exc:
+            return jsonify({'error': str(exc)}), 400
+        session.clear()
+        session['uid'] = user['id']
+        session['username'] = user['username']
+        session.permanent = True
+        return jsonify({'user': {'id': user['id'], 'username': user['username']}})
+
+    @app.post('/api/auth/login')
+    def auth_login():
+        body = request.get_json(force=True, silent=True) or {}
+        user = auth.verify(body.get('username'), body.get('password'))
+        if not user:
+            return jsonify({'error': 'username atau password salah'}), 401
+        session.clear()
+        session['uid'] = user['id']
+        session['username'] = user['username']
+        session.permanent = True
+        return jsonify({'user': {'id': user['id'], 'username': user['username']}})
+
+    @app.post('/api/auth/logout')
+    def auth_logout():
+        session.clear()
+        return jsonify({'ok': True})
+
+    @app.get('/api/auth/me')
+    def auth_me():
+        uid = _current_uid()
+        user = auth.get_user(uid) if uid else None
+        return jsonify({'user': user})
 
     @app.get('/')
     def index():
@@ -843,7 +954,7 @@ def create_app() -> Flask:
                 'timeout': int(timeout) if timeout.isdigit() else '',
                 'reasoning_effort': os.getenv('ADAPTIX_REASONING_EFFORT') or 'model default',
             },
-            'tokens': provider_keys.status_rows(),
+            'tokens': provider_keys.status_rows(_provider_store()),
             'prompts': [
                 {'name': 'Planner',
                  'purpose': 'Chooses the next action and evidence-grounded hypotheses on every pass.',
@@ -879,7 +990,7 @@ def create_app() -> Flask:
 
     @app.get('/api/settings/tokens')
     def tokens_get():
-        return jsonify({'tokens': provider_keys.status_rows()})
+        return jsonify({'tokens': provider_keys.status_rows(_provider_store())})
 
     @app.post('/api/settings/tokens')
     def tokens_save():
@@ -888,40 +999,44 @@ def create_app() -> Flask:
         if not provider_keys.valid_provider(provider):
             return jsonify({'error': 'provider tidak dikenal'}), 400
         try:
-            provider_keys.set_token(provider, body.get('token'), body.get('model'))
+            provider_keys.set_token(provider, body.get('token'), body.get('model'),
+                                    store=_provider_store())
         except ValueError as exc:
             return jsonify({'error': str(exc)}), 400
-        return jsonify({'tokens': provider_keys.status_rows()})
+        return jsonify({'tokens': provider_keys.status_rows(_provider_store())})
 
     @app.get('/api/settings/tokens/<provider>/models')
     def tokens_models(provider):
         if not provider_keys.valid_provider(provider):
             return jsonify({'error': 'provider tidak dikenal'}), 404
-        return jsonify(provider_keys.live_models(provider))
+        return jsonify(provider_keys.live_models(provider, _provider_store()))
 
     @app.delete('/api/settings/tokens/<provider>')
     def tokens_delete(provider):
         if not provider_keys.valid_provider(provider):
             return jsonify({'error': 'provider tidak dikenal'}), 404
-        provider_keys.delete_token(provider)
-        return jsonify({'tokens': provider_keys.status_rows()})
+        provider_keys.delete_token(provider, _provider_store())
+        return jsonify({'tokens': provider_keys.status_rows(_provider_store())})
 
     @app.post('/api/settings/tokens/<provider>/test')
     def tokens_test(provider):
         if not provider_keys.valid_provider(provider):
             return jsonify({'error': 'provider tidak dikenal'}), 404
-        result = provider_keys.test_token(provider)
+        result = provider_keys.test_token(provider, _provider_store())
         return jsonify(result), (200 if result.get('ok') else 400)
 
     @app.get('/api/status')
     def status():
+        uid = _current_uid()
+        if runner.running and runner.owner_uid not in (None, uid):
+            return jsonify(_view_json(_default_view(), False))
         if runner.running:
-            runner.poll_artifacts(CWD)
+            runner.poll_artifacts(_data_root())
         return jsonify(_view_json(runner.view, runner.running))
 
     @app.get('/api/runs')
     def runs():
-        return jsonify({'runs': resumable_runs(CWD, limit=20)})
+        return jsonify({'runs': resumable_runs(_data_root(), limit=20)})
 
     @app.get('/api/analytics')
     def analytics():
@@ -978,7 +1093,7 @@ def create_app() -> Flask:
 
     @app.get('/api/flows')
     def flows():
-        resumable = set(resumable_runs(CWD, limit=200))
+        resumable = set(resumable_runs(_data_root(), limit=200))
         out = []
         for run_id in _run_ids()[:50]:
             is_live = run_id == runner.run_id
@@ -1167,13 +1282,13 @@ def create_app() -> Flask:
         """
         configured = (os.getenv('ADAPTIX_LLM_MODEL') or '').strip()
         provider_models = []
-        for row in provider_keys.status_rows():
+        for row in provider_keys.status_rows(_provider_store()):
             provider_models.append(row['model'])
             provider_models.extend(m for m in row['models'] if m != row['model'])
         models = [m for m in (configured, *provider_models, 'deepseek/deepseek-chat',
                               'deepseek/deepseek-reasoner', 'ollama_chat/qwen3:14b') if m]
         models = list(dict.fromkeys(models))
-        default = _preferred_model() or (models[0] if models else 'deepseek/deepseek-chat')
+        default = _preferred_model(_provider_store()) or (models[0] if models else 'deepseek/deepseek-chat')
         return jsonify({'models': models, 'default': default})
 
     FILE_LIMIT_KB = (200, 500, 1024, 2048)
@@ -1261,7 +1376,7 @@ def create_app() -> Flask:
         if len(instruction) > 12000:
             return jsonify({'error': 'tujuan audit maksimal 12000 karakter'}), 400
         model = (str(request.form.get('model') or '').strip()
-                 or _preferred_model() or 'ollama_chat/qwen3:14b')
+                 or _preferred_model(_provider_store()) or 'ollama_chat/qwen3:14b')
         def _budget(name, default, low, high):
             try:
                 value = int(request.form.get(name) or default)
@@ -1274,6 +1389,10 @@ def create_app() -> Flask:
             'max_iterations': _budget('max_iterations', 8, 1, 30),
         }
         limits = _source_limits()
+        uid = _current_uid()
+        runner.data_root = auth.user_dir(uid) if uid else None
+        runner.provider_store = _provider_store()
+        runner.owner_uid = uid
         try:
             if source_path:
                 run_id = start_code(runner, instruction, None, os.path.basename(source_path),
@@ -1384,12 +1503,12 @@ def create_app() -> Flask:
     @app.get('/api/resources')
     def resources_list():
         try:
-            names = sorted(os.listdir(RESOURCES_DIR))
+            names = sorted(os.listdir(_resources_dir()))
         except OSError:
             names = []
         out = []
         for name in names:
-            path = os.path.join(RESOURCES_DIR, name)
+            path = os.path.join(_resources_dir(), name)
             if os.path.isfile(path):
                 out.append({'name': name, 'size': os.path.getsize(path), 'mtime': os.path.getmtime(path)})
         return jsonify({'resources': out})
@@ -1402,18 +1521,18 @@ def create_app() -> Flask:
         name = secure_filename(file.filename)
         if not name:
             return jsonify({'error': 'invalid filename'}), 400
-        os.makedirs(RESOURCES_DIR, exist_ok=True)
-        file.save(os.path.join(RESOURCES_DIR, name))
+        os.makedirs(_resources_dir(), exist_ok=True)
+        file.save(os.path.join(_resources_dir(), name))
         return jsonify({'name': name})
 
     @app.get('/api/resources/<path:filename>')
     def resources_download(filename):
-        return send_from_directory(RESOURCES_DIR, filename)
+        return send_from_directory(_resources_dir(), filename)
 
     @app.delete('/api/resources/<path:filename>')
     def resources_delete(filename):
         name = secure_filename(filename)
-        path = os.path.join(RESOURCES_DIR, name)
+        path = os.path.join(_resources_dir(), name)
         if os.path.isfile(path):
             os.remove(path)
         return jsonify({'ok': True})
@@ -1457,17 +1576,24 @@ def create_app() -> Flask:
         view.external = {}
         runner.engine = engine
         resource_name = str(body.get('identity_resource') or '').strip()
-        view.identity = os.path.join(RESOURCES_DIR, secure_filename(resource_name)) if resource_name else str(body.get('identity') or view.identity)
+        view.identity = os.path.join(_resources_dir(), secure_filename(resource_name)) if resource_name else str(body.get('identity') or view.identity)
         for key, attr in (('time_budget', 'time_budget'), ('tool_budget', 'tool_budget'),
                           ('token_budget', 'token_budget'), ('context_tokens', 'context_tokens')):
             if key in body:
                 setattr(view, attr, None if body[key] in (None, 'unlimited') else int(body[key]))
         runner.resume_run_id = str(body.get('resume') or '') if engine == 'adaptix' else ''
-        runner.start(instruction, CWD)
+        uid = _current_uid()
+        runner.data_root = auth.user_dir(uid) if uid else None
+        runner.provider_store = _provider_store()
+        runner.owner_uid = uid
+        runner.start(instruction, _data_root())
         return jsonify(_view_json(runner.view, runner.running))
 
     @app.post('/api/cancel')
     def cancel():
+        uid = _current_uid()
+        if runner.running and runner.owner_uid not in (None, uid):
+            return jsonify({'error': 'a run owned by another account is active'}), 409
         runner.cancel()
         return jsonify({'ok': True})
 

@@ -14,6 +14,7 @@ import secrets
 import time
 
 from src.adaptix.config import ROOT, config
+from src.adaptix.datapaths import data_root
 from src.adaptix.security.scope import resolve_scope, normalize_requests, iter_scope_units, scope_contains_ip, network_host_count
 
 KEY_PATH = ROOT / 'config' / '.adaptix_scope_signing_key'
@@ -59,7 +60,7 @@ def issue_grant(targets, principal, hours=24, destination=None):
     signature = hmac.new(_key(), _payload_bytes(payload), hashlib.sha256).hexdigest()
     record = {'payload': payload, 'signature': signature}
     if destination is None:
-        destination = ROOT / 'artifacts' / 'authorizations' / f'{payload["grant_id"]}.json'
+        destination = data_root() / 'artifacts' / 'authorizations' / f'{payload["grant_id"]}.json'
     path = Path(destination).resolve()
     path.parent.mkdir(parents=True, exist_ok=True)
     fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)

@@ -1,5 +1,17 @@
 const $ = (id) => document.getElementById(id);
 
+// A session can expire while a tab stays open. Without this, every page would
+// just paint "401" errors; send the operator back to the sign-in screen instead.
+const _fetch = window.fetch.bind(window);
+window.fetch = async function (input, init) {
+  const res = await _fetch(input, init);
+  const url = typeof input === 'string' ? input : (input && input.url) || '';
+  if (res.status === 401 && url.indexOf('/api/auth/') === -1 && url.indexOf('/api/version') === -1) {
+    window.location.href = '/login';
+  }
+  return res;
+};
+
 function esc(s) {
   return String(s == null ? '' : s).replace(/[&<>]/g, (c) => ({'&': '&amp;', '<': '&lt;', '>': '&gt;'}[c]));
 }

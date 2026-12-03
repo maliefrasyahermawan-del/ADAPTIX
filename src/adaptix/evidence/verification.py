@@ -13,7 +13,7 @@ import json
 import time
 import re
 from pathlib import Path
-from src.adaptix.config import ROOT
+from src.adaptix.datapaths import data_root
 from src.adaptix.security.authorization import _key, _payload_bytes
 from src.adaptix.security.scope import endpoint_key
 from src.adaptix.evidence.storage import artifact_path, save_text
@@ -392,7 +392,7 @@ def load_valid_proof(candidate, proof, run_id=None):
     """Return the authenticated record, so reporting uses its trace and identities."""
     try:
         path = Path(proof['evidence_ref']).resolve()
-        if not path.is_relative_to((ROOT / 'artifacts' / 'scans').resolve()):
+        if not path.is_relative_to((data_root() / 'artifacts' / 'scans').resolve()):
             return None
         raw = path.read_bytes()
         if len(raw) > 1_000_000 or hashlib.sha256(raw).hexdigest() != proof.get('evidence_sha256'):

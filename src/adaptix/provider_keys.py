@@ -16,9 +16,10 @@ import time
 from pathlib import Path
 
 from src.adaptix.config import ROOT
+from src.adaptix.datapaths import provider_store as _default_store
 
 STORE_DIR = Path(ROOT) / 'work' / 'web_data'
-STORE_PATH = STORE_DIR / 'provider_tokens.json'
+STORE_PATH = _default_store()
 
 # env: variable LiteLLM reads. base: optional API base for the provider.
 PROVIDERS = {
@@ -122,19 +123,21 @@ def _provider(name):
     return key
 
 
-def _load() -> dict:
+def _load(store=None) -> dict:
+    path = Path(store) if store else STORE_PATH
     try:
-        data = json.loads(STORE_PATH.read_text(encoding='utf-8'))
+        data = json.loads(path.read_text(encoding='utf-8'))
     except (OSError, ValueError):
         return {}
     tokens = data.get('providers') if isinstance(data, dict) else None
     return tokens if isinstance(tokens, dict) else {}
 
 
-def _save(tokens: dict) -> None:
-    STORE_DIR.mkdir(parents=True, exist_ok=True)
+def _save(tokens: dict, store=None) -> None:
+    path = Path(store) if store else STORE_PATH
+    path.parent.mkdir(parents=True, exist_ok=True)
     payload = {'providers': tokens, 'updated': time.time()}
-    tmp = STORE_PATH.with_suffix('.tmp')
+    tmp = path.with_suffix('.tmp')
     fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
     with os.fdopen(fd, 'w', encoding='utf-8') as handle:
         json.dump(payload, handle, indent=2)
@@ -142,7 +145,7 @@ def _save(tokens: dict) -> None:
         tmp.chmod(0o600)
     except OSError:
         pass
-    os.replace(tmp, STORE_PATH)
+    os.replace(tmp, path)
 
 
 def mask(token: str) -> str:
@@ -152,10 +155,10 @@ def mask(token: str) -> str:
     return token[:4] + '…' + token[-4:]
 
 
-def get_token(provider: str) -> str:
+def get_token(provider: str, store=None) -> str:
     """Saved token, else the provider env var, else '' (never the ADAPTIX key)."""
     key = _provider(provider)
-    saved = (_load().get(key) or {}).get('token')
+    saved = (_load(store).get(key) or {}).get('token')
     if isinstance(saved, str) and saved:
         return saved
     return str(os.getenv(PROVIDERS[key]['env']) or '')
@@ -173,15 +176,15 @@ def _clean_model(provider: str, model) -> str:
     return value
 
 
-def preferred_model(provider: str) -> str:
+def preferred_model(provider: str, store=None) -> str:
     key = _provider(provider)
-    saved = _load()
+    saved = _load(store)
     stored = saved.get(key) if isinstance(saved.get(key), dict) else {}
     return str((stored or {}).get('model') or PROVIDERS[key]['model'])
 
 
-def status_rows() -> list[dict]:
-    saved = _load()
+def status_rows(store=None) -> list[dict]:
+    saved = _load(store)
     rows = []
     for key, spec in PROVIDERS.items():
         stored = saved.get(key) if isinstance(saved.get(key), dict) else None
@@ -213,7 +216,7 @@ def status_rows() -> list[dict]:
     return rows
 
 
-def set_token(provider: str, token=None, model=None) -> dict:
+def set_token(provider: str, token=None, model=None, store=None) -> dict:
     """Save/replace a key and/or the provider's preferred model.
 
     An empty ``token`` keeps the existing key, which is how the UI changes only
@@ -221,7 +224,7 @@ def set_token(provider: str, token=None, model=None) -> dict:
     """
     key = _provider(provider)
     value = str(token or '').strip()
-    tokens = _load()
+    tokens = _load(store)
     current = tokens.get(key) if isinstance(tokens.get(key), dict) else {}
     chosen = _clean_model(key, model) if str(model or '').strip() else None
     if value:
@@ -238,19 +241,19 @@ def set_token(provider: str, token=None, model=None) -> dict:
     if chosen:
         target['model'] = chosen
     tokens[key] = target
-    _save(tokens)
-    if value:
+    _save(tokens, store)
+    if value and store is None:
         os.environ[PROVIDERS[key]['env']] = value
-    token_row = next(row for row in status_rows() if row['id'] == key)
+    token_row = next(row for row in status_rows(store) if row['id'] == key)
     return {'provider': key, 'masked': token_row['masked'], 'key_set': token_row['key_set'],
             'source': token_row['source'], 'model': token_row['model'],
             'models': token_row['models']}
 
 
-def delete_token(provider: str) -> dict:
+def delete_token(provider: str, store=None) -> dict:
     """Forget the saved key but keep the chosen model for later reuse."""
     key = _provider(provider)
-    tokens = _load()
+    tokens = _load(store)
     entry = tokens.get(key) if isinstance(tokens.get(key), dict) else {}
     saved = entry.pop('token', None)
     entry.pop('saved_at', None)
@@ -259,13 +262,14 @@ def delete_token(provider: str) -> dict:
     else:
         tokens.pop(key, None)
     if saved is not None:
-        _save(tokens)
+        _save(tokens, store)
     env_name = PROVIDERS[key]['env']
-    if saved and os.environ.get(env_name) == saved:
+    if saved and store is None and os.environ.get(env_name) == saved:
         os.environ.pop(env_name, None)
-    return {'provider': key, 'key_set': bool(os.getenv(env_name)),
-            'source': 'env' if os.getenv(env_name) else 'unset',
-            'model': preferred_model(key)}
+    return {'provider': key, 'key_set': bool(get_token(key, store)),
+            'source': 'saved' if (saved and store is not None) else (
+                'env' if os.getenv(env_name) else 'unset'),
+            'model': preferred_model(key, store)}
 
 
 def apply_saved_to_env() -> list[str]:
@@ -313,7 +317,7 @@ def litellm_prefix_for(model: str) -> str:
     return mapped.split('/', 1)[0] if '/' in mapped else ''
 
 
-def credentials_for(model, api_base=None, api_key=None):
+def credentials_for(model, api_base=None, api_key=None, store=None):
     """Resolve (api_key, api_base) for a LiteLLM model string.
 
     An explicit argument wins. For a known provider the provider key
@@ -324,26 +328,26 @@ def credentials_for(model, api_base=None, api_key=None):
     name = str(model or '').strip()
     if name.startswith('openrouter/'):
         base = api_base or os.getenv('OPENROUTER_API_BASE') or 'https://openrouter.ai/api/v1'
-        key = api_key or get_token('openrouter') or os.getenv('ADAPTIX_API_KEY') or None
+        key = api_key or get_token('openrouter', store) or os.getenv('ADAPTIX_API_KEY') or None
         return key, base
     prefix = name.split('/', 1)[0] if '/' in name else ''
     spec = PROVIDERS.get(prefix)
     if not spec:
         return (api_key or os.getenv('ADAPTIX_API_KEY') or None,
                 api_base or os.getenv('ADAPTIX_API_BASE') or None)
-    key = api_key or get_token(prefix) or os.getenv('ADAPTIX_API_KEY') or None
+    key = api_key or get_token(prefix, store) or os.getenv('ADAPTIX_API_KEY') or None
     base = api_base
     return key, base or None
 
 
-def env_for_model(model, env=None):
+def env_for_model(model, env=None, store=None):
     """Copy ``env`` (default os.environ) with credentials matching ``model``."""
     resolved = dict(os.environ if env is None else env)
     name = str(model or '')
     prefix = name.split('/', 1)[0] if '/' in name else ''
     if prefix not in PROVIDERS:
         return resolved
-    key, base = credentials_for(name)
+    key, base = credentials_for(name, store=store)
     if key:
         resolved['ADAPTIX_API_KEY'] = key
     if base:
@@ -354,7 +358,7 @@ def env_for_model(model, env=None):
     return resolved
 
 
-def live_models(provider: str) -> dict:
+def live_models(provider: str, store=None) -> dict:
     """Ask the provider for its current model list, falling back to the catalog.
 
     Gemini, Groq, DeepSeek and xAI need a key; OpenRouter's listing is public.
@@ -365,7 +369,7 @@ def live_models(provider: str) -> dict:
 
     key = _provider(provider)
     spec = PROVIDERS[key]
-    token = get_token(key)
+    token = get_token(key, store)
     if not token and key not in _PUBLIC_MODELS:
         return {'models': list(spec['models']), 'source': 'catalog',
                 'detail': 'simpan token dulu untuk memuat daftar model'}
@@ -444,13 +448,13 @@ def _openrouter_models(token: str) -> dict:
             'detail': f'{len(models)} model dari OpenRouter'}
 
 
-def test_token(provider: str) -> dict:
+def test_token(provider: str, store=None) -> dict:
     """Check a saved/env token against the provider's own model listing."""
     import httpx
 
     key = _provider(provider)
     spec = PROVIDERS[key]
-    token = get_token(key)
+    token = get_token(key, store)
     if not token:
         return {'ok': False, 'detail': 'token belum diset'}
     if key == 'openrouter':

@@ -1,0 +1,121 @@
+<!doctype html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ADAPTIX · Masuk</title>
+<style>
+  :root { color-scheme: dark; }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; min-height: 100vh; display: grid; place-items: center;
+    font-family: ui-sans-serif, system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+    background: radial-gradient(1200px 600px at 50% -10%, #17233a, #0b0f17 60%);
+    color: #e6edf7;
+  }
+  .card {
+    width: 100%; max-width: 380px; margin: 24px; padding: 28px;
+    background: #111827; border: 1px solid #24324a; border-radius: 16px;
+    box-shadow: 0 20px 60px rgba(0,0,0,.45);
+  }
+  .brand { display: flex; align-items: center; gap: 10px; margin-bottom: 6px; }
+  .logo { width: 34px; height: 34px; border-radius: 9px; background: linear-gradient(135deg,#3b82f6,#8b5cf6); }
+  h1 { font-size: 18px; margin: 0; letter-spacing: .3px; }
+  .sub { color: #8aa0bd; font-size: 12.5px; margin: 2px 0 22px; }
+  .tabs { display: flex; gap: 6px; background: #0b1220; padding: 4px; border-radius: 10px; margin-bottom: 18px; }
+  .tab { flex: 1; padding: 9px 0; text-align: center; border-radius: 8px; cursor: pointer; font-size: 13.5px; color: #93a6c0; border: 0; background: transparent; }
+  .tab.active { background: #1e2b42; color: #eaf2ff; }
+  label { display: block; font-size: 12.5px; color: #9fb2cc; margin: 12px 0 6px; }
+  input {
+    width: 100%; padding: 11px 12px; border-radius: 9px; border: 1px solid #2a3a55;
+    background: #0b1220; color: #eaf2ff; font-size: 14px; outline: none;
+  }
+  input:focus { border-color: #3b82f6; box-shadow: 0 0 0 3px rgba(59,130,246,.18); }
+  button.submit {
+    width: 100%; margin-top: 20px; padding: 11px; border: 0; border-radius: 9px;
+    background: linear-gradient(135deg,#2563eb,#7c3aed); color: #fff; font-weight: 600;
+    font-size: 14px; cursor: pointer;
+  }
+  button.submit:disabled { opacity: .6; cursor: default; }
+  .msg { min-height: 18px; margin-top: 14px; font-size: 12.5px; color: #f87171; }
+  .msg.ok { color: #34d399; }
+  .hidden { display: none; }
+</style>
+</head>
+<body>
+<div class="card">
+  <div class="brand"><div class="logo"></div><h1>ADAPTIX</h1></div>
+  <div class="sub">adaptive pentest agent · akses terbatas</div>
+  <div class="tabs">
+    <button class="tab active" id="tab-login" type="button">Masuk</button>
+    <button class="tab" id="tab-register" type="button">Daftar</button>
+  </div>
+  <form id="form" autocomplete="on">
+    <label for="username">Username</label>
+    <input id="username" name="username" type="text" required minlength="3" maxlength="32" autocomplete="username">
+    <label for="password">Password</label>
+    <input id="password" name="password" type="password" required minlength="8" autocomplete="current-password">
+    <div id="confirm-wrap" class="hidden">
+      <label for="confirm">Ulangi password</label>
+      <input id="confirm" type="password" minlength="8" autocomplete="new-password">
+    </div>
+    <button class="submit" id="submit" type="submit">Masuk</button>
+  </form>
+  <div class="msg" id="msg"></div>
+</div>
+<script>
+(function () {
+  var mode = 'login';
+  var tabs = { login: document.getElementById('tab-login'), register: document.getElementById('tab-register') };
+  var submit = document.getElementById('submit');
+  var confirmWrap = document.getElementById('confirm-wrap');
+  var msg = document.getElementById('msg');
+
+  function setMode(next) {
+    mode = next;
+    tabs.login.classList.toggle('active', next === 'login');
+    tabs.register.classList.toggle('active', next === 'register');
+    confirmWrap.classList.toggle('hidden', next === 'login');
+    submit.textContent = next === 'login' ? 'Masuk' : 'Buat akun';
+    msg.textContent = '';
+    msg.className = 'msg';
+  }
+  tabs.login.addEventListener('click', function () { setMode('login'); });
+  tabs.register.addEventListener('click', function () { setMode('register'); });
+
+  document.getElementById('form').addEventListener('submit', function (event) {
+    event.preventDefault();
+    var username = document.getElementById('username').value.trim();
+    var password = document.getElementById('password').value;
+    if (mode === 'register') {
+      var confirm = document.getElementById('confirm').value;
+      if (password !== confirm) {
+        msg.textContent = 'Password dan konfirmasi tidak sama.';
+        return;
+      }
+    }
+    submit.disabled = true;
+    msg.className = 'msg';
+    msg.textContent = mode === 'login' ? 'Memeriksa…' : 'Mendaftar…';
+    fetch('/api/auth/' + mode, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ username: username, password: password })
+    }).then(function (res) {
+      return res.json().then(function (data) { return { ok: res.ok, data: data }; });
+    }).then(function (result) {
+      if (!result.ok) {
+        throw new Error((result.data && result.data.error) || 'gagal');
+      }
+      msg.className = 'msg ok';
+      msg.textContent = 'Berhasil. Mengalihkan…';
+      window.location.href = '/';
+    }).catch(function (err) {
+      msg.className = 'msg';
+      msg.textContent = err.message || 'Terjadi kesalahan.';
+    }).finally(function () { submit.disabled = false; });
+  });
+})();
+</script>
+</body>
+</html>

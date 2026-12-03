@@ -8,7 +8,7 @@ import time
 from pathlib import Path
 from urllib.parse import urlsplit
 from src.adaptix.security.authorization import _key, _payload_bytes
-from src.adaptix.config import ROOT
+from src.adaptix.datapaths import data_root
 
 
 def issue_action_approval(run_id, principal, tool, target, change_limit, ttl_seconds=300, destination=None, manifest_sha256=None):
@@ -28,7 +28,7 @@ def issue_action_approval(run_id, principal, tool, target, change_limit, ttl_sec
             raise ValueError('Manifest SHA256 must be a complete hex digest')
         payload['manifest_sha256'] = manifest_sha256
         record['signature'] = hmac.new(_key(), _payload_bytes(payload), hashlib.sha256).hexdigest()
-    path = Path(destination or ROOT / 'artifacts' / 'approvals' / (payload['approval_id'] + '.json'))
+    path = Path(destination or data_root() / 'artifacts' / 'approvals' / (payload['approval_id'] + '.json'))
     path.parent.mkdir(parents=True, exist_ok=True)
     fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
     with os.fdopen(fd, 'w', encoding='utf-8') as stream:

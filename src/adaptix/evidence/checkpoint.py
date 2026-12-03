@@ -29,7 +29,7 @@ from pathlib import Path
 
 from langgraph.checkpoint.sqlite import SqliteSaver
 
-from src.adaptix.config import ROOT
+from src.adaptix.datapaths import data_root
 
 # A checkpoint belongs to a run, so it lives beside that run's evidence. Same
 # 0o700 directory, same run-id sanitizing rule as ``storage.artifact_path``.
@@ -47,7 +47,7 @@ def checkpoint_path(run_id, root=None):
     if not _SAFE_RUN_ID.fullmatch(run_id):
         import hashlib
         run_id = hashlib.sha256(run_id.encode()).hexdigest()[:24]
-    base = Path(root) if root is not None else ROOT
+    base = Path(root) if root is not None else data_root()
     return base / 'artifacts' / 'scans' / run_id / CHECKPOINT_DIRNAME
 
 

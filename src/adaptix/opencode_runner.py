@@ -23,6 +23,7 @@ from pathlib import Path
 from urllib.parse import urlsplit
 
 from src.adaptix.config import ROOT
+from src.adaptix.datapaths import data_root
 
 ANSI = re.compile(r'\x1b\[[0-9;?]*[ -/]*[@-~]')
 DEFAULT_OPENCODE_MODEL = 'deepseek/deepseek-flash'
@@ -332,6 +333,18 @@ def _write_report(runner, workspace: Path, external: dict, exit_code, elapsed):
     } for row in findings]
 
 
+def _child_env(runner):
+    """Environment for the opencode worker: its own data root and token store."""
+    env = dict(os.environ, PYTHONUNBUFFERED='1')
+    data_root_value = getattr(runner, 'data_root', None)
+    store = getattr(runner, 'provider_store', None)
+    if data_root_value:
+        env['ADAPTIX_DATA_ROOT'] = str(data_root_value)
+    if store:
+        env['ADAPTIX_PROVIDER_STORE'] = str(store)
+    return env
+
+
 def start_opencode(runner, instruction: str):
     """Prepare and launch one isolated opencode-pentester engagement."""
     view = runner.view
@@ -350,7 +363,7 @@ def start_opencode(runner, instruction: str):
                      'review_tokens': 0, 'engine': 'opencode-pentester'}
     view.append(f'objective: {instruction[:160]}')
 
-    run_root = ROOT / 'artifacts' / 'scans' / runner.run_id
+    run_root = data_root() / 'artifacts' / 'scans' / runner.run_id
     workspace = run_root / 'external' / 'pentest'
     for name in ('db', 'outputs', 'state', 'logs', '.opencode/skills'):
         (workspace / name).mkdir(parents=True, exist_ok=True)
@@ -488,7 +501,7 @@ exit "$RC"
     proc = subprocess.Popen(
         ['wsl.exe', '-e', 'bash', wsl_path(script_path)],
         cwd=str(ROOT), stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
-        bufsize=1, env=dict(os.environ, PYTHONUNBUFFERED='1'))
+        bufsize=1, env=_child_env(runner))
     runner.process = proc
 
     def work():
@@ -580,7 +593,7 @@ exit "$RC"
 
 def kill_opencode(runner):
     proc = getattr(runner, 'process', None)
-    workspace = ROOT / 'artifacts' / 'scans' / runner.run_id / 'external' / 'pentest'
+    workspace = Path(getattr(runner, 'data_root', None) or data_root()) / 'artifacts' / 'scans' / runner.run_id / 'external' / 'pentest'
     if proc is None or proc.poll() is not None:
         return
     try:
