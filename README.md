@@ -4,6 +4,11 @@
   <p><strong>Web security assessments and source code audits</strong></p>
   <p>Track what was checked, see the evidence behind findings, and review what still needs attention.</p>
   <p>
+    <a href="https://adaptix-agent.duckdns.org/">
+      <img src="https://img.shields.io/badge/Website-ADAPTIX-eeeeee?style=for-the-badge&amp;labelColor=555555" alt="Visit the ADAPTIX website">
+    </a>
+  </p>
+  <p>
     <a href="#overview">Overview</a> ·
     <a href="#review-a-run">Review a run</a> ·
     <a href="#run-artifacts">Run artifacts</a> ·
