@@ -7,6 +7,23 @@
     <a href="https://adaptix-agent.duckdns.org/">
       <img src="https://img.shields.io/badge/Website-ADAPTIX-eeeeee?style=for-the-badge&amp;labelColor=555555" alt="Visit the ADAPTIX website">
     </a>
+    <a href="#overview">
+      <img src="https://img.shields.io/badge/Source_Audit-Static-475569?style=for-the-badge" alt="Static source code audit">
+    </a>
+    <a href="#run-artifacts">
+      <img src="https://img.shields.io/badge/Reports-Markdown_%2B_JSON-475569?style=for-the-badge" alt="Reports in Markdown and JSON">
+    </a>
+  </p>
+  <p>
+    <a href="https://www.python.org/">
+      <img src="https://img.shields.io/badge/Python-3.11%2B-3776AB?style=for-the-badge&amp;logo=python&amp;logoColor=white" alt="Python 3.11 or newer">
+    </a>
+    <a href="https://pypi.org/project/Flask/">
+      <img src="https://img.shields.io/badge/Flask-3.x-22577A?style=for-the-badge&amp;logo=flask&amp;logoColor=white" alt="Flask 3.x">
+    </a>
+    <a href="https://pypi.org/project/langgraph/">
+      <img src="https://img.shields.io/badge/LangGraph-1.x-285B61?style=for-the-badge&amp;logo=langgraph&amp;logoColor=white" alt="LangGraph 1.x">
+    </a>
   </p>
   <p>
     <a href="#overview">Overview</a> ·
